@@ -3228,6 +3228,8 @@ static u8 hci_update_accept_list_sync(struct hci_dev *hdev)
 	u8 num_entries = 0;
 	bool pend_conn, pend_report;
 	bool resolve = true;
+	struct hci_conn_params *conn_params;
+	bool wakeable;
 	u8 filter_policy;
 	size_t i, n;
 	int err;
@@ -3331,6 +3333,22 @@ static u8 hci_update_accept_list_sync(struct hci_dev *hdev)
 			hci_le_del_accept_list_sync(hdev, &params[i].addr,
 						    params[i].addr_type);
 			continue;
+		}
+
+		/* During suspend, only wakeable devices can be in acceptlist */
+		if (hdev->suspended) {
+			hci_dev_lock(hdev);
+			conn_params = hci_conn_params_lookup(hdev, &params[i].addr,
+							     params[i].addr_type);
+			wakeable = !conn_params ||
+				   (conn_params->flags & HCI_CONN_FLAG_REMOTE_WAKEUP);
+			hci_dev_unlock(hdev);
+
+			if (!wakeable) {
+				hci_le_del_accept_list_sync(hdev, &params[i].addr,
+							    params[i].addr_type);
+				continue;
+			}
 		}
 
 		num_entries++;
