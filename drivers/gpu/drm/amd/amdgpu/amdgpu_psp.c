@@ -3981,11 +3981,18 @@ static int psp_load_non_psp_fw(struct psp_context *psp)
 	struct amdgpu_firmware_info *ucode;
 	struct amdgpu_device *adev = psp->adev;
 
-	if (psp->autoload_supported &&
-	    !psp->pmfw_centralized_cstate_management) {
+	/*
+	 * NOTE: The centralized PMFW load in psp_hw_start() must precede
+	 * TMR setup. A successful MP1 unload also requires PMFW context
+	 * recovery after TMR, so reload it for this transaction here.
+	 */
+	if (psp->smu_fw_post_tmr_reload ||
+	    (psp->autoload_supported &&
+	     !psp->pmfw_centralized_cstate_management)) {
 		ret = psp_load_smu_fw(psp);
 		if (ret)
 			return ret;
+		psp->smu_fw_post_tmr_reload = false;
 	}
 
 	/* Load P2S table first if it's available */

@@ -2660,9 +2660,14 @@ static int amdgpu_pmops_prepare(struct device *dev)
 	struct drm_device *drm_dev = dev_get_drvdata(dev);
 	struct amdgpu_device *adev = drm_to_adev(drm_dev);
 
+	adev->in_runpm_at_suspend = false;
+
 	/* device maybe not resumed here, return immediately in this case */
 	if (adev->in_s4 && adev->in_suspend)
 		return 0;
+
+	/* System PM can change runtime PM state after this callback. */
+	adev->in_runpm_at_suspend = pm_runtime_suspended(dev);
 
 	/* Return a positive number here so
 	 * DPM_FLAG_SMART_SUSPEND works properly
@@ -2682,7 +2687,11 @@ static int amdgpu_pmops_prepare(struct device *dev)
 
 static void amdgpu_pmops_complete(struct device *dev)
 {
-	amdgpu_device_complete(dev_get_drvdata(dev));
+	struct drm_device *drm_dev = dev_get_drvdata(dev);
+	struct amdgpu_device *adev = drm_to_adev(drm_dev);
+
+	amdgpu_device_complete(drm_dev);
+	adev->in_runpm_at_suspend = false;
 }
 
 static int amdgpu_pmops_suspend(struct device *dev)

@@ -2183,12 +2183,38 @@ static int smu_smc_hw_cleanup(struct smu_context *smu)
 static int smu_reset_mp1_state(struct smu_context *smu)
 {
 	struct amdgpu_device *adev = smu->adev;
-	int ret = 0;
+	u32 mp1_version = amdgpu_ip_version(adev, MP1_HWIP, 0);
+	bool needs_mp1_unload;
+	int ret;
 
-	if ((!adev->in_runpm) && (!adev->in_suspend) &&
-		(!amdgpu_in_reset(adev)) && !smu->is_apu &&
-			amdgpu_ip_version(adev, MP1_HWIP, 0) >= IP_VERSION(13, 0, 0))
-		ret = smu_set_mp1_state(smu, PP_MP1_STATE_UNLOAD);
+	if (adev->in_runpm || amdgpu_in_reset(adev) || smu->is_apu)
+		return 0;
+
+	switch (mp1_version) {
+	case IP_VERSION(11, 0, 7):
+	case IP_VERSION(11, 0, 11):
+	case IP_VERSION(11, 0, 12):
+	case IP_VERSION(11, 0, 13):
+		/*
+		 * Prepare MP1 only for an active system-suspend entry.
+		 * BACO retains the SMU firmware across runtime suspend.
+		 */
+		needs_mp1_unload = adev->in_suspend &&
+			!adev->in_runpm_at_suspend &&
+			adev->mp1_state != PP_MP1_STATE_UNLOAD;
+		break;
+	default:
+		needs_mp1_unload = !adev->in_suspend &&
+			mp1_version >= IP_VERSION(13, 0, 0);
+		break;
+	}
+
+	if (!needs_mp1_unload)
+		return 0;
+
+	ret = smu_set_mp1_state(smu, PP_MP1_STATE_UNLOAD);
+	if (!ret && adev->in_suspend)
+		adev->psp.smu_fw_post_tmr_reload = true;
 
 	return ret;
 }
@@ -2275,6 +2301,10 @@ static int smu_suspend(struct amdgpu_ip_block *ip_block)
 	adev->pm.dpm_enabled = false;
 
 	ret = smu_smc_hw_cleanup(smu);
+	if (ret)
+		return ret;
+
+	ret = smu_reset_mp1_state(smu);
 	if (ret)
 		return ret;
 
