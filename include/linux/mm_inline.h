@@ -124,6 +124,10 @@ static __always_inline enum lru_list folio_lru_list(const struct folio *folio)
 	return lru;
 }
 
+/* no limit on that side of the seq range for lru_gen_add_folio() */
+#define MIN_SEQ_UNBOUNDED	0UL
+#define MAX_SEQ_UNBOUNDED	ULONG_MAX
+
 /**
  * lru_get_gen_flags - Return the LRU generation number from folio flags.
  * @flags: folio flags
@@ -372,8 +376,7 @@ static inline void lru_gen_update_size(struct lruvec *lruvec, int type,
 }
 
 static inline unsigned long lru_gen_folio_seq(const struct lruvec *lruvec,
-					      const struct folio *folio,
-					      bool reclaiming)
+					      const struct folio *folio)
 {
 	int age;
 	int type = folio_is_file_lru(folio);
@@ -394,8 +397,6 @@ static inline unsigned long lru_gen_folio_seq(const struct lruvec *lruvec,
 	 */
 	if (folio_test_active(folio))
 		age = MIN_NR_GENS - workingset;
-	else if (reclaiming)
-		age = MAX_NR_GENS;
 	else if ((!folio_is_file_lru(folio) && !folio_test_swapcache(folio)) ||
 		 (folio_test_reclaim(folio) &&
 		  (folio_test_dirty(folio) || folio_test_writeback(folio))))
@@ -406,7 +407,14 @@ static inline unsigned long lru_gen_folio_seq(const struct lruvec *lruvec,
 	return max(READ_ONCE(lrugen->max_seq) - age + 1, READ_ONCE(lrugen->min_seq[type]));
 }
 
-static inline bool lru_gen_add_folio(struct lruvec *lruvec, struct folio *folio, bool reclaiming)
+/*
+ * Cap the seq to [min_seq, max_seq], see MIN_SEQ_UNBOUNDED and
+ * MAX_SEQ_UNBOUNDED for no limit. tail only picks which end of the list
+ * the folio is added to.
+ */
+static inline bool lru_gen_add_folio(struct lruvec *lruvec, struct folio *folio,
+				     unsigned long min_seq, unsigned long max_seq,
+				     bool tail)
 {
 	unsigned long seq;
 	unsigned long flags;
@@ -424,7 +432,9 @@ static inline bool lru_gen_add_folio(struct lruvec *lruvec, struct folio *folio,
 	if (folio_test_unevictable(folio) || !lrugen->enabled)
 		return false;
 
-	seq = lru_gen_folio_seq(lruvec, folio, reclaiming);
+	seq = lru_gen_folio_seq(lruvec, folio);
+	seq = max(seq, min(min_seq, lrugen->max_seq));
+	seq = min(seq, max_seq);
 	gen = lru_gen_from_seq(seq);
 	flags = (gen + 1UL) << LRU_GEN_PGOFF;
 	/* see the comment on MIN_NR_GENS about PG_active */
@@ -438,7 +448,7 @@ static inline bool lru_gen_add_folio(struct lruvec *lruvec, struct folio *folio,
 	__update_lru_size(lruvec, lru, zone, delta);
 
 	/* for folio_rotate_reclaimable() */
-	if (reclaiming)
+	if (tail)
 		list_add_tail(&folio->lru, &lrugen->folios[gen][type][zone]);
 	else
 		list_add(&folio->lru, &lrugen->folios[gen][type][zone]);
@@ -500,7 +510,9 @@ static inline bool lru_gen_in_fault(void)
 	return false;
 }
 
-static inline bool lru_gen_add_folio(struct lruvec *lruvec, struct folio *folio, bool reclaiming)
+static inline bool lru_gen_add_folio(struct lruvec *lruvec, struct folio *folio,
+				     unsigned long min_seq, unsigned long max_seq,
+				     bool tail)
 {
 	return false;
 }
@@ -594,7 +606,7 @@ void lruvec_add_folio(struct lruvec *lruvec, struct folio *folio)
 
 	VM_WARN_ON_ONCE_FOLIO(!folio_matches_lruvec(folio, lruvec), folio);
 
-	if (lru_gen_add_folio(lruvec, folio, false))
+	if (lru_gen_add_folio(lruvec, folio, MIN_SEQ_UNBOUNDED, MAX_SEQ_UNBOUNDED, false))
 		return;
 
 	update_lru_size(lruvec, lru, folio_zonenum(folio),
@@ -610,8 +622,13 @@ void lruvec_add_folio_tail(struct lruvec *lruvec, struct folio *folio)
 
 	VM_WARN_ON_ONCE_FOLIO(!folio_matches_lruvec(folio, lruvec), folio);
 
-	if (lru_gen_add_folio(lruvec, folio, true))
+#ifdef CONFIG_LRU_GEN
+	/* the tail of the LRU is the tail of the oldest gen */
+	if (lru_gen_add_folio(lruvec, folio, MIN_SEQ_UNBOUNDED,
+			      READ_ONCE(lruvec->lrugen.min_seq[folio_is_file_lru(folio)]),
+			      true))
 		return;
+#endif
 
 	update_lru_size(lruvec, lru, folio_zonenum(folio),
 			folio_nr_pages(folio));

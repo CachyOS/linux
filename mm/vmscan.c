@@ -5351,7 +5351,7 @@ retry:
 		 * workingset history without carrying a high tier into the new gen.
 		 */
 		__folio_set_lru_refs(folio, min(folio_lru_refs(folio), LRU_REFS_WORKINGSET));
-		if (lru_gen_folio_seq(lruvec, folio, false) == min_seq[type])
+		if (lru_gen_folio_seq(lruvec, folio) == min_seq[type])
 			folio_set_active(folio);
 	}
 
@@ -5735,10 +5735,11 @@ static bool fill_evictable(struct lruvec *lruvec)
 		while (!list_empty(head)) {
 			bool success;
 			struct folio *folio;
+			unsigned long max_seq;
 
 			/*
 			 * lru_gen_add_folio() uses list_add_tail() rather
-			 * than list_add() when reclaiming is true.  Match
+			 * than list_add() when tail is true.  Match
 			 * its ordering to avoid cold/hot inversion.
 			 */
 			if (active)
@@ -5752,11 +5753,11 @@ static bool fill_evictable(struct lruvec *lruvec)
 			VM_WARN_ON_ONCE_FOLIO(folio_lru_gen(folio) != -1, folio);
 
 			lruvec_del_folio(lruvec, folio);
-			/*
-			 * Borrow reclaiming=true to place inactive folios in
-			 * the older gens.
-			 */
-			success = lru_gen_add_folio(lruvec, folio, !active);
+			/* inactive folios go to the tail of the oldest gen */
+			max_seq = active ? MAX_SEQ_UNBOUNDED :
+				  READ_ONCE(lruvec->lrugen.min_seq[type]);
+			success = lru_gen_add_folio(lruvec, folio, MIN_SEQ_UNBOUNDED,
+						    max_seq, !active);
 			VM_WARN_ON_ONCE(!success);
 
 			if (!--remaining)
