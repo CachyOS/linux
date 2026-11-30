@@ -864,6 +864,8 @@ struct amdgpu_device {
 
 	/* s3/s4 mask */
 	bool                            in_suspend;
+	/* runtime PM state snapshot at system-suspend entry */
+	bool				in_runpm_at_suspend;
 	bool				in_s3;
 	bool				in_s4;
 	bool				in_s0ix;
