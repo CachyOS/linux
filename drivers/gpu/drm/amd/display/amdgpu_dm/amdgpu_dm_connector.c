@@ -4046,11 +4046,13 @@ void amdgpu_dm_update_freesync_caps(struct drm_connector *connector,
 
 	/*
 	 * HDMI/PCON without an EDID FreeSync VCP code is not FreeSync-capable,
-	 * unless the HDMI sink got its VRR range from the HDMI 2.1 HF-VSDB.
-	 * Such sinks typically lack an AMD VSDB and therefore have no
-	 * FreeSync VCP code.
+	 * unless the HDMI sink advertises HDMI 2.1 VRR in its HF-VSDB. Such
+	 * sinks may lack an AMD VSDB, or carry a v1/v2 AMD VSDB that has no
+	 * FreeSync VCP code field at all (e.g. LG TVs), so the missing VCP
+	 * code says nothing about their VRR support.
 	 */
-	if (((sink->sink_signal == SIGNAL_TYPE_HDMI_TYPE_A && !hf_vsdb_vrr) ||
+	if (((sink->sink_signal == SIGNAL_TYPE_HDMI_TYPE_A && !hf_vsdb_vrr &&
+	      !connector->display_info.hdmi.vrr_cap.supported) ||
 	     as_type == FREESYNC_TYPE_PCON_IN_WHITELIST) &&
 	    !sink->edid_caps.freesync_vcp_code)
 		freesync_capable = false;
