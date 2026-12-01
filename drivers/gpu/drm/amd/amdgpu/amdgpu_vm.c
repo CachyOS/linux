@@ -317,6 +317,14 @@ static void amdgpu_vm_bo_reset_state_machine(struct amdgpu_vm *vm)
 
 	list_for_each_entry_safe(vm_bo, tmp, &vm->always_valid.idle, vm_status)
 		amdgpu_vm_bo_needs_update(vm_bo);
+	/*
+	 * amdgpu_vm_validate() skips soft-evicted BOs that don't fit in VRAM
+	 * and stops at the first one that fails to move, so make sure all of
+	 * their mappings get rewritten as well.
+	 */
+	list_for_each_entry_safe(vm_bo, tmp, &vm->always_valid.soft_evicted,
+				 vm_status)
+		amdgpu_vm_bo_needs_update(vm_bo);
 	list_for_each_entry(vm_bo, &vm->always_valid.needs_update, vm_status)
 		vm_bo->moved = true;
 
@@ -615,6 +623,18 @@ uint64_t amdgpu_vm_generation(struct amdgpu_device *adev, struct amdgpu_vm *vm)
 	return result;
 }
 
+/* Free VRAM to leave alone when moving soft-evicted BOs back */
+#define AMDGPU_VM_SOFT_RETRY_HEADROOM	(128ULL << 20)
+
+static u64 amdgpu_vm_free_vram(struct amdgpu_device *adev)
+{
+	u64 total = adev->gmc.real_vram_size -
+		    atomic64_read(&adev->vram_pin_size);
+	u64 used = ttm_resource_manager_usage(&adev->mman.vram_mgr.manager);
+
+	return used >= total ? 0 : total - used;
+}
+
 /**
  * amdgpu_vm_validate - validate evicted BOs tracked in the VM
  *
@@ -678,6 +698,48 @@ int amdgpu_vm_validate(struct amdgpu_device *adev, struct amdgpu_vm *vm,
 		amdgpu_vm_bo_needs_update(bo_base);
 	}
 
+	/*
+	 * Retry soft-evicted BOs before bailing out on a NULL ticket, which is
+	 * what command submission passes. They are always-valid, so the root
+	 * PD reservation already covers them.
+	 *
+	 * This is only an optimization, the BOs are usable where they are. So
+	 * don't try while VRAM is (nearly) full and don't fail the caller when
+	 * there turns out to be no space.
+	 */
+	list_for_each_entry_safe(bo_base, tmp, &vm->always_valid.soft_evicted,
+				 vm_status) {
+		struct amdgpu_bo *bo = bo_base->bo;
+		struct ttm_resource *old_res = bo->tbo.resource;
+
+		if (amdgpu_bo_size(bo) + AMDGPU_VM_SOFT_RETRY_HEADROOM >
+		    amdgpu_vm_free_vram(adev))
+			continue;	/* a smaller one might still fit */
+
+		r = validate(param, bo);
+		if (r == -ENOMEM || r == -ENOSPC)
+			break;
+		if (r)
+			return r;
+
+		/*
+		 * Leave the page tables alone if the BO stayed where it was,
+		 * rewriting them on every submission is expensive.
+		 */
+		if (bo->tbo.resource != old_res ||
+		    !amdgpu_vm_bo_needs_eviction(adev, bo_base)) {
+			bo_base->moved = true;
+			amdgpu_vm_bo_needs_update(bo_base);
+		}
+
+		/*
+		 * Still in a suboptimal place, so there was no space after all.
+		 * Back off and retry on the next submission.
+		 */
+		if (amdgpu_vm_bo_needs_eviction(adev, bo_base))
+			break;
+	}
+
 	if (!ticket)
 		return 0;
 
@@ -707,26 +769,6 @@ restart:
 	}
 	spin_unlock(&vm->individual_lock);
 
-	list_for_each_entry_safe(bo_base, tmp, &vm->always_valid.soft_evicted,
-				 vm_status) {
-		r = validate(param, bo_base->bo);
-		if (r)
-			return r;
-
-		bo_base->moved = true;
-		amdgpu_vm_bo_needs_update(bo_base);
-
-		/*
-		 * If the vm_bo is still in a suboptimal place after
-		 * validate(), we failed to find enough space in the
-		 * optimal place, so back off for now and retry on the
-		 * next submission.
-		 */
-		if (amdgpu_vm_bo_needs_eviction(adev, bo_base))
-			goto out;
-
-	}
-out:
 	return 0;
 }
 
