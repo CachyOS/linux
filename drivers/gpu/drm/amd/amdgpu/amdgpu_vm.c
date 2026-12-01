@@ -3226,6 +3226,15 @@ static void amdgpu_debugfs_vm_bo_status_info(struct seq_file *m,
 	}
 
 	id = 0;
+	seq_puts(m, "\tSoft evicted BOs:\n");
+	list_for_each_entry(base, &lists->soft_evicted, vm_status) {
+		if (!base->bo)
+			continue;
+
+		amdgpu_bo_print_info(id++, base->bo, m);
+	}
+
+	id = 0;
 	seq_puts(m, "\tMoved BOs:\n");
 	list_for_each_entry(base, &lists->needs_update, vm_status) {
 		if (!base->bo)
