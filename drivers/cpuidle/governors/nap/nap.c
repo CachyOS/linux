@@ -91,7 +91,7 @@ extern ktime_t nap_oot_next_event(void);
 #define NAP_SYSFS_NAME	"nap"
 #endif
 #ifndef NAP_RATING
-#define NAP_RATING	26
+#define NAP_RATING	18
 #endif
 
 #define CPUIDLE_NAP_PROGNAME "Nap CPUIdle Governor"
