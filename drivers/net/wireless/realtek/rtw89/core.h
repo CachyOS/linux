@@ -5000,6 +5000,7 @@ struct rtw89_chip_ops {
 	void (*rfk_scan)(struct rtw89_dev *rtwdev, struct rtw89_vif_link *rtwvif_link,
 			 bool start);
 	void (*rfk_track)(struct rtw89_dev *rtwdev);
+	void (*lck_check)(struct rtw89_dev *rtwdev);
 	void (*power_trim)(struct rtw89_dev *rtwdev);
 	void (*set_txpwr)(struct rtw89_dev *rtwdev,
 			  const struct rtw89_chan *chan,
@@ -8862,6 +8863,14 @@ static inline void rtw89_chip_rfk_hw_init(struct rtw89_dev *rtwdev)
 
 	if (chip->ops->rfk_hw_init)
 		chip->ops->rfk_hw_init(rtwdev);
+}
+
+static inline void rtw89_chip_lck_check(struct rtw89_dev *rtwdev)
+{
+	const struct rtw89_chip_info *chip = rtwdev->chip;
+
+	if (chip->ops->lck_check)
+		chip->ops->lck_check(rtwdev);
 }
 
 static inline

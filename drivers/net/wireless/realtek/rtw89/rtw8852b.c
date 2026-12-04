@@ -890,6 +890,7 @@ static const struct rtw89_chip_ops rtw8852b_chip_ops = {
 	.rfk_band_changed	= rtw8852b_rfk_band_changed,
 	.rfk_scan		= rtw8852b_rfk_scan,
 	.rfk_track		= rtw8852b_rfk_track,
+	.lck_check		= rtw8852b_lck_check,
 	.power_trim		= rtw8852bx_power_trim,
 	.set_txpwr		= rtw8852bx_set_txpwr,
 	.set_txpwr_ctrl		= rtw8852bx_set_txpwr_ctrl,
