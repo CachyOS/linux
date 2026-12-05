@@ -95,7 +95,7 @@ extern int nap_oot_register_governor(struct cpuidle_governor *gov);
 #define NAP_SYSFS_NAME	"nap"
 #endif
 #ifndef NAP_RATING
-#define NAP_RATING	26
+#define NAP_RATING	18
 #endif
 
 /**************************************************************
