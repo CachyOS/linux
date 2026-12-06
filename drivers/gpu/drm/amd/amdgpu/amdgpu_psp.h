@@ -443,6 +443,8 @@ struct psp_context {
 	bool				boot_time_tmr;
 	/* flag to mark whether df cstate management centralized to PMFW */
 	bool				pmfw_centralized_cstate_management;
+	/* SMC firmware reload required after TMR during system resume */
+	bool				smu_fw_post_tmr_reload;
 
 	/* xgmi ta firmware and buffer */
 	const struct firmware		*ta_fw;
