@@ -6468,6 +6468,11 @@ struct rtw89_chanctx {
 	struct rtw89_chanctx_cfg *cfg;
 };
 
+struct rtw89_chan_idx_code {
+	u8 center_ch;
+	u8 primary_ch;
+};
+
 struct rtw89_edcca_bak {
 	u8 a;
 	u8 p;
@@ -7779,6 +7784,7 @@ struct rtw89_dev {
 		struct rtw89_tx_stat_info tx_stat;
 		struct rtw89_diag_bb diag;
 		struct rtw89_phy_path_diff path_diff;
+		struct rtw89_chan_idx_code chan_idx_code;
 	} bbs[RTW89_PHY_NUM];
 
 	struct wiphy_delayed_work track_work;
