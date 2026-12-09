@@ -3815,30 +3815,25 @@ STATIC_IFN_KUNIT int parse_hdmi_amd_vsdb(struct amdgpu_dm_connector *aconnector,
 {
 	u8 *edid_ext = NULL;
 	int i;
-	bool valid_vsdb_found = false;
 
-	/*----- drm_find_cea_extension() -----*/
 	/* No EDID or EDID extensions */
 	if (edid == NULL || edid->extensions == 0)
 		return -ENODEV;
 
-	/* Find CEA extension */
+	/*
+	 * Look for the AMD VSDB in every CTA extension block. Some sinks
+	 * carry more than one CTA block and put the AMD VSDB in a later one.
+	 */
 	for (i = 0; i < edid->extensions; i++) {
 		edid_ext = (uint8_t *)edid + EDID_LENGTH * (i + 1);
-		if (edid_ext[0] == CEA_EXT)
-			break;
+		if (edid_ext[0] != CEA_EXT)
+			continue;
+
+		if (parse_edid_cea(aconnector, edid_ext, EDID_LENGTH, vsdb_info))
+			return i;
 	}
 
-	if (i == edid->extensions)
-		return -ENODEV;
-
-	/*----- cea_db_offsets() -----*/
-	if (edid_ext[0] != CEA_EXT)
-		return -ENODEV;
-
-	valid_vsdb_found = parse_edid_cea(aconnector, edid_ext, EDID_LENGTH, vsdb_info);
-
-	return valid_vsdb_found ? i : -ENODEV;
+	return -ENODEV;
 }
 EXPORT_IF_KUNIT(parse_hdmi_amd_vsdb);
 
