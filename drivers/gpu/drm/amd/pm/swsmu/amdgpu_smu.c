@@ -2291,10 +2291,6 @@ static int smu_suspend(struct amdgpu_ip_block *ip_block)
 	if (ret)
 		return ret;
 
-	ret = smu_reset_mp1_state(smu);
-	if (ret)
-		return ret;
-
 	smu->watermarks_bitmap &= ~(WATERMARKS_LOADED);
 
 	smu_set_gfx_cgpg(smu, false);
