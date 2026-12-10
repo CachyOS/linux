@@ -1090,10 +1090,17 @@ static enum bio_merge_status blk_attempt_bio_merge(struct request_queue *q,
 						   unsigned int nr_segs,
 						   bool sched_allow_merge)
 {
-	if (!blk_rq_merge_ok(rq, bio))
+	enum elv_merge type = blk_try_merge(rq, bio);
+
+	/*
+	 * Check for a contiguous or discard merge first: it does not
+	 * dereference @rq->bio, whereas blk_rq_merge_ok() inspects @rq's first
+	 * bio and random I/O almost never finds a mergeable neighbor.
+	 */
+	if (type == ELEVATOR_NO_MERGE || !blk_rq_merge_ok(rq, bio))
 		return BIO_MERGE_NONE;
 
-	switch (blk_try_merge(rq, bio)) {
+	switch (type) {
 	case ELEVATOR_BACK_MERGE:
 		if (!sched_allow_merge || blk_mq_sched_allow_merge(q, rq, bio))
 			return bio_attempt_back_merge(rq, bio, nr_segs);
