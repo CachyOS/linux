@@ -613,7 +613,27 @@ $(obj)/: $(if $(KBUILD_BUILTIN), $(targets-for-builtin)) \
 
 existing-targets := $(wildcard $(sort $(targets)))
 
--include $(foreach f,$(existing-targets),$(dir $(f)).$(notdir $(f)).cmd)
+cmd-files := $(wildcard $(foreach f,$(existing-targets),$(dir $(f)).$(notdir $(f)).cmd))
+
+# depcheck checks timestamps first and outputs only saved command lines of
+# up-to-date targets, falling back to .cmd files if it fails. A directory
+# whose targets all lie elsewhere may not exist in the output tree.
+depcheck := $(wildcard $(objtree)/scripts/basic/depcheck)
+
+# A single target such as foo.s may depend on a header depcheck cannot see
+# being remade, a dry run (-n, -q) must not write files and -L compares the
+# timestamps of symlinks themselves, so leave all of those to make.
+make-flags := $(firstword -$(MAKEFLAGS))
+depcheck-skip := $(MAKECMDGOALS) $(foreach f, n q L, $(findstring $f,$(make-flags)))
+ifeq ($(strip $(depcheck-skip)),)
+ifneq ($(and $(depcheck),$(cmd-files),$(wildcard $(obj))),)
+ifeq ($(shell $(depcheck) $(obj)/.depcheck.mk $(cmd-files)),ok)
+cmd-files := $(obj)/.depcheck.mk
+endif
+endif
+endif
+
+-include $(cmd-files)
 
 # Create directories for object files if they do not exist
 obj-dirs := $(sort $(patsubst %/,%, $(dir $(targets))))
