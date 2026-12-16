@@ -570,7 +570,7 @@ static void swap_cluster_assert_empty(struct swap_cluster_info *ci,
 
 /*
  * Allocate swap table for one cluster. Attempt an atomic allocation first,
- * then fallback to sleeping allocation.
+ * then fallback to sleeping allocation outside of reclaim.
  */
 static struct swap_cluster_info *
 swap_cluster_populate(struct swap_info_struct *si,
@@ -590,6 +590,16 @@ swap_cluster_populate(struct swap_info_struct *si,
 	if (!swap_cluster_alloc_table(si, ci, GFP_ATOMIC | __GFP_NOMEMALLOC |
 					      __GFP_NOWARN, true))
 		return ci;
+
+	/*
+	 * Under PF_MEMALLOC, the fallback can't reclaim and has the same
+	 * watermark as the atomic attempt, so it is unlikely to do better.
+	 */
+	if (current->flags & PF_MEMALLOC) {
+		move_cluster(si, ci, &si->free_clusters, CLUSTER_FLAG_FREE);
+		spin_unlock(&ci->lock);
+		return NULL;
+	}
 
 	/*
 	 * Try a sleep allocation. Each isolated free cluster may cause
