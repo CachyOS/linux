@@ -509,17 +509,22 @@ static int ally_gamepad_check_ready(struct hid_device *hdev)
 		ret = asus_dev_get_report(hdev, hidbuf, FEATURE_ROG_ALLY_REPORT_SIZE);
 		if (ret < 0)
 			hid_dbg(hdev, "ROG Ally check failed get report: %d\n", ret);
-
-		ret = hidbuf[2] == xpad_cmd_check_ready;
-		if (ret)
+		else if (hidbuf[2] == xpad_cmd_check_ready)
 			break;
 		usleep_range(
 			1000,
 			2000); /* don't spam the entire loop in less than USB response time */
 	}
 
+	/*
+	 * Return a transport error from the last attempt, but not an MCU that is
+	 * merely slow to report ready: callers still send their command, as the
+	 * MCU may accept it anyway.
+	 */
 	if (count == READY_MAX_TRIES)
 		hid_warn(hdev, "ROG Ally never responded with a ready\n");
+	if (ret > 0)
+		ret = 0;
 
 	kfree(hidbuf);
 	return ret;
@@ -2222,12 +2227,17 @@ static void ally_hid_remove(struct hid_device *hdev)
 static int ally_hid_resume(struct hid_device *hdev)
 {
 	struct ally_gamepad_cfg *ally_cfg = drvdata.gamepad_cfg;
+	int ep = get_endpoint_address(hdev);
 	int err;
 
-	if (!ally_cfg)
+	if (!ally_cfg || ep != ROG_ALLY_CFG_INTF_IN)
 		return 0;
 
-	err = _gamepad_apply_all(hdev, ally_cfg);
+	/*
+	 * The MCU can lose its mode across s2idle without a USB reset.
+	 * Restore the cached mode and reapply the mappings and axis settings.
+	 */
+	err = _gamepad_set_mode(hdev, ally_cfg, ally_cfg->mode);
 	if (err)
 		return err;
 
