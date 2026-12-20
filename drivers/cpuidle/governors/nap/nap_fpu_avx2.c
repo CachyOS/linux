@@ -2,10 +2,11 @@
 /* avx2 implementation: 8-lane vectors (flags set in the Makefile). */
 #define NAP_VL 8
 #define NAP_SYM(n) nap_avx2_##n
-#include "nap_nn_impl.h"
+#include "nap_fpu_impl.h"
 
-const struct nap_nn_ops nap_nn_avx2 = {
+const struct nap_fpu_ops nap_fpu_avx2 = {
 	.name = "avx2",
-	.forward = nap_avx2_forward,
+	.init = nap_avx2_init,
 	.learn = nap_avx2_learn,
+	.plan = nap_avx2_plan,
 };
