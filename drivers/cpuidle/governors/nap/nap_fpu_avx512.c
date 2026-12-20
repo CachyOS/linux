@@ -2,10 +2,11 @@
 /* avx512 implementation: 16-lane vectors (flags set in the Makefile). */
 #define NAP_VL 16
 #define NAP_SYM(n) nap_avx512_##n
-#include "nap_nn_impl.h"
+#include "nap_fpu_impl.h"
 
-const struct nap_nn_ops nap_nn_avx512 = {
+const struct nap_fpu_ops nap_fpu_avx512 = {
 	.name = "avx512",
-	.forward = nap_avx512_forward,
+	.init = nap_avx512_init,
 	.learn = nap_avx512_learn,
+	.plan = nap_avx512_plan,
 };
