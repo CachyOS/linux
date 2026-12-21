@@ -9695,6 +9695,31 @@ static void dm_test_fs_caps_disables_replay(struct kunit *test)
 	KUNIT_EXPECT_FALSE(test, ctx->link->replay_settings.replay_feature_enabled);
 }
 
+/**
+ * dm_test_fs_caps_pcon_skips_dp_path - Test a PCON does not take the DP path
+ * @test: The KUnit test context
+ *
+ * A DP -> HDMI PCON that is not on the FreeSync whitelist must not become
+ * FreeSync capable from the generic monitor range, even when it allows
+ * invalid MSA timing like a native DP sink would.
+ */
+static void dm_test_fs_caps_pcon_skips_dp_path(struct kunit *test)
+{
+	struct dm_test_fs_caps_ctx *ctx =
+		dm_test_fs_caps_ctx_alloc(test, SIGNAL_TYPE_DISPLAY_PORT);
+	const struct drm_edid *drm_edid = dm_test_fs_edid_displayid(test, 40, 144);
+
+	ctx->link->dpcd_caps.dongle_type = DISPLAY_DONGLE_DP_HDMI_CONVERTER;
+	ctx->link->dpcd_caps.allow_invalid_MSA_timing_param = true;
+	ctx->link->dpcd_caps.branch_dev_id = 0xFFFFFF;
+
+	amdgpu_dm_update_freesync_caps(&ctx->aconnector->base, drm_edid, false);
+
+	KUNIT_EXPECT_FALSE(test, dm_test_fs_caps_capable(ctx));
+	KUNIT_EXPECT_EQ(test, (int)ctx->aconnector->as_type, (int)ADAPTIVE_SYNC_TYPE_NONE);
+	KUNIT_EXPECT_FALSE(test, ctx->aconnector->pack_sdp_v1_3);
+}
+
 /* Tests for amdgpu_dm_connector_init() and the get_modes() helper hook */
 
 /*
@@ -10427,6 +10452,7 @@ static struct kunit_case amdgpu_dm_connector_tests[] = {
 	KUNIT_CASE(dm_test_fs_caps_force_min_hz_quirk),
 	KUNIT_CASE(dm_test_fs_caps_mccs_clears_capability),
 	KUNIT_CASE(dm_test_fs_caps_disables_replay),
+	KUNIT_CASE(dm_test_fs_caps_pcon_skips_dp_path),
 	/* amdgpu_dm_connector_init */
 	KUNIT_CASE(dm_test_conn_init_hdmi),
 	KUNIT_CASE(dm_test_conn_init_dvi),

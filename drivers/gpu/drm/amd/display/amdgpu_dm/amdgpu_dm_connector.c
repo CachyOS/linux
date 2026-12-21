@@ -3739,6 +3739,7 @@ void amdgpu_dm_update_freesync_caps(struct drm_connector *connector,
 	struct amdgpu_hdmi_vsdb_info vsdb_info = {0};
 	const struct edid *edid;
 	bool freesync_capable = false;
+	bool is_pcon = false;
 	enum adaptive_sync_type as_type = ADAPTIVE_SYNC_TYPE_NONE;
 
 	if (!connector->state) {
@@ -3787,6 +3788,10 @@ void amdgpu_dm_update_freesync_caps(struct drm_connector *connector,
 	has_vsdb = get_amd_vsdb(amdgpu_dm_connector, &vsdb_info) != 0;
 	amdgpu_dm_connector->vsdb_info = vsdb_info;
 
+	if (amdgpu_dm_connector->dc_link)
+		is_pcon = amdgpu_dm_connector->dc_link->dpcd_caps.dongle_type ==
+			  DISPLAY_DONGLE_DP_HDMI_CONVERTER;
+
 	if (has_vsdb) {
 		/* copy refresh rate info as long as VSDB advertises FreeSync */
 		if (vsdb_info.freesync_supported) {
@@ -3804,8 +3809,9 @@ void amdgpu_dm_update_freesync_caps(struct drm_connector *connector,
 		amdgpu_dm_connector->max_vfreq = connector->display_info.monitor_range.max_vfreq;
 	}
 
-	if (sink->sink_signal == SIGNAL_TYPE_DISPLAY_PORT ||
-	    sink->sink_signal == SIGNAL_TYPE_EDP) {
+	/* DP & eDP excluding PCONs */
+	if ((sink->sink_signal == SIGNAL_TYPE_DISPLAY_PORT ||
+	     sink->sink_signal == SIGNAL_TYPE_EDP) && !is_pcon) {
 		if (amdgpu_dm_connector->dc_link &&
 		    amdgpu_dm_connector->dc_link->dpcd_caps.allow_invalid_MSA_timing_param &&
 		    amdgpu_dm_connector->max_vfreq - amdgpu_dm_connector->min_vfreq > 10)
@@ -3814,6 +3820,7 @@ void amdgpu_dm_update_freesync_caps(struct drm_connector *connector,
 		if (vsdb_info.replay_mode) {
 			amdgpu_dm_connector->as_type = ADAPTIVE_SYNC_TYPE_EDP;
 		}
+	/* HDMI */
 	} else if (has_vsdb && (sink->sink_signal == SIGNAL_TYPE_HDMI_TYPE_A ||
 				sink->sink_signal == SIGNAL_TYPE_HDMI_FRL)) {
 		amdgpu_dm_connector->vsdb_info = vsdb_info;
@@ -3838,9 +3845,11 @@ void amdgpu_dm_update_freesync_caps(struct drm_connector *connector,
 
 	/*
 	 * If AMD VSDB didn't provide a valid FreeSync range, fall back to
-	 * the HDMI 2.1 VRR capability parsed from the HF-VSDB.
+	 * the HDMI 2.1 VRR capability parsed from the HF-VSDB. PCONs only get
+	 * VRR through the whitelisted path below.
 	 */
-	if (!freesync_capable && connector->display_info.hdmi.vrr_cap.supported) {
+	if (!freesync_capable && !is_pcon &&
+	    connector->display_info.hdmi.vrr_cap.supported) {
 		struct drm_hdmi_vrr_cap *vrr_cap =
 			&connector->display_info.hdmi.vrr_cap;
 
@@ -3883,9 +3892,10 @@ void amdgpu_dm_update_freesync_caps(struct drm_connector *connector,
 		}
 	}
 
-	if (amdgpu_dm_connector->dc_link)
+	if (is_pcon)
 		as_type = dm_get_adaptive_sync_support_type(amdgpu_dm_connector->dc_link);
 
+	/* DP -> HDMI PCON */
 	if (has_vsdb && as_type == FREESYNC_TYPE_PCON_IN_WHITELIST) {
 		sink->edid_caps.freesync_vcp_code = vsdb_info.freesync_mccs_vcp_code;
 
