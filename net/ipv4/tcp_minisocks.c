@@ -501,6 +501,7 @@ void tcp_ca_openreq_child(struct sock *sk, const struct dst_entry *dst)
 	bool ca_got_dst = false;
 
 	icsk->icsk_ca_initialized = 0;
+	tcp_set_ecn_low_from_dst(sk, dst);
 
 	if (ca_key != TCP_CA_UNSPEC) {
 		const struct tcp_congestion_ops *ca;
