@@ -3742,6 +3742,13 @@ void amdgpu_dm_update_freesync_caps(struct drm_connector *connector,
 	bool is_pcon = false;
 	enum adaptive_sync_type as_type = ADAPTIVE_SYNC_TYPE_NONE;
 
+	/*
+	 * Both are worked out again below for the sink that is connected now.
+	 * Do not let a previous sink's values survive a hotplug or unplug.
+	 */
+	amdgpu_dm_connector->as_type = ADAPTIVE_SYNC_TYPE_NONE;
+	amdgpu_dm_connector->pack_sdp_v1_3 = false;
+
 	if (!connector->state) {
 		drm_err(adev_to_drm(adev), "%s - Connector has no state", __func__);
 		goto update;
