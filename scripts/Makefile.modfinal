@@ -29,8 +29,8 @@ else
 modfinal-chunks := $(addprefix chunk-, $(shell seq 1 $(modfinal-chunk-size) $(words $(modules))))
 
 PHONY += $(modfinal-chunks)
-$(modfinal-chunks): .module-common.o
-	$(Q)$(MAKE) -f $(srctree)/scripts/Makefile.modfinal modfinal-first=$(@:chunk-%=%)
+$(modfinal-chunks): chunk-%: .module-common.o
+	$(Q)$(MAKE) -f $(srctree)/scripts/Makefile.modfinal modfinal-first=$*
 
 __modfinal: $(modfinal-chunks)
 	@:

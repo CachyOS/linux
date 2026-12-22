@@ -887,11 +887,25 @@ static const struct sectioncheck sectioncheck[] = {
 }
 };
 
-static const struct sectioncheck *section_mismatch(
-		const char *fromsec, const char *tosec)
+#define NR_SECTION_CHECKS	ARRAY_SIZE(sectioncheck)
+
+/* The entries' source sections are disjoint, so at most one applies. */
+static const struct sectioncheck *section_check(const char *fromsec)
 {
 	int i;
 
+	for (i = 0; i < NR_SECTION_CHECKS; i++) {
+		if (match(fromsec, sectioncheck[i].fromsec))
+			return &sectioncheck[i];
+	}
+
+	return NULL;
+}
+
+/* Does the check forbid a relocation into the destination section? */
+static bool section_check_fails(const struct sectioncheck *check,
+				const char *tosec)
+{
 	/*
 	 * The target section could be the SHT_NUL section when we're
 	 * handling relocations to un-resolved symbols, trying to match it
@@ -899,19 +913,14 @@ static const struct sectioncheck *section_mismatch(
 	 * architectures.
 	 */
 	if (*tosec == '\0')
-		return NULL;
+		return false;
 
-	for (i = 0; i < ARRAY_SIZE(sectioncheck); i++) {
-		const struct sectioncheck *check = &sectioncheck[i];
+	if (check->bad_tosec[0] && match(tosec, check->bad_tosec))
+		return true;
+	if (check->good_tosec[0] && !match(tosec, check->good_tosec))
+		return true;
 
-		if (match(fromsec, check->fromsec)) {
-			if (check->bad_tosec[0] && match(tosec, check->bad_tosec))
-				return check;
-			if (check->good_tosec[0] && !match(tosec, check->good_tosec))
-				return check;
-		}
-	}
-	return NULL;
+	return false;
 }
 
 /**
@@ -1156,53 +1165,69 @@ static void check_export_symbol(struct module *mod, struct elf_info *elf,
 			 name);
 }
 
-static void init_mismatch_cache(struct elf_info *elf)
+/* What a section mismatch cache entry holds. */
+enum {
+	MISMATCH_UNCACHED,
+	MISMATCH_NONE,
+	MISMATCH_FOUND,
+};
+
+static void init_mismatch_caches(struct elf_info *elf)
 {
-	elf->mismatch_cache = xcalloc(elf->num_sections,
-				      sizeof(*elf->mismatch_cache));
+	elf->mismatch_caches = xcalloc(NR_SECTION_CHECKS * elf->num_sections,
+				       sizeof(*elf->mismatch_caches));
 }
 
-static void reset_mismatch_cache(struct elf_info *elf)
+/* Use the check that applies to the source section and its cache, if any. */
+static void select_mismatch_cache(struct elf_info *elf, const char *fromsec)
 {
-	memset(elf->mismatch_cache, 0,
-	       elf->num_sections * sizeof(*elf->mismatch_cache));
-}
+	const struct sectioncheck *check = section_check(fromsec);
+	size_t row;
 
-static void free_mismatch_cache(struct elf_info *elf)
-{
-	free(elf->mismatch_cache);
+	elf->mismatch_check = check;
 	elf->mismatch_cache = NULL;
+	if (!check)
+		return;
+
+	row = check - sectioncheck;
+	elf->mismatch_cache = &elf->mismatch_caches[row * elf->num_sections];
 }
 
-static const struct sectioncheck
-*cache_mismatch(const struct elf_info *elf, unsigned int to_secndx,
-		const struct sectioncheck *mismatch)
+static void free_mismatch_caches(struct elf_info *elf)
 {
-	if (!mismatch) {
-		elf->mismatch_cache[to_secndx] = -1;
-		return NULL;
-	}
-
-	elf->mismatch_cache[to_secndx] = (mismatch - sectioncheck) + 1;
-	return mismatch;
+	free(elf->mismatch_caches);
+	elf->mismatch_caches = NULL;
+	elf->mismatch_cache = NULL;
+	elf->mismatch_check = NULL;
 }
 
 static const struct sectioncheck *get_section_mismatch(const struct elf_info *elf,
-		const char *fromsec, unsigned int to_secndx)
+		unsigned int to_secndx)
 {
-	int cached;
+	const struct sectioncheck *check = elf->mismatch_check;
+	unsigned char *cached;
 
-	if (to_secndx >= elf->num_sections)
-		return section_mismatch(fromsec, sec_name(elf, to_secndx));
-
-	cached = elf->mismatch_cache[to_secndx];
-	if (cached < 0)
+	if (!check)
 		return NULL;
-	if (cached > 0)
-		return &sectioncheck[cached - 1];
 
-	return cache_mismatch(elf, to_secndx,
-			      section_mismatch(fromsec, sec_name(elf, to_secndx)));
+	/* Reserved indices (absolute, common) lie beyond the cache. */
+	if (to_secndx >= elf->num_sections) {
+		if (section_check_fails(check, sec_name(elf, to_secndx)))
+			return check;
+		return NULL;
+	}
+
+	cached = &elf->mismatch_cache[to_secndx];
+	if (*cached == MISMATCH_UNCACHED) {
+		if (section_check_fails(check, sec_name(elf, to_secndx)))
+			*cached = MISMATCH_FOUND;
+		else
+			*cached = MISMATCH_NONE;
+	}
+
+	if (*cached == MISMATCH_FOUND)
+		return check;
+	return NULL;
 }
 
 static void check_section_mismatch(struct module *mod, struct elf_info *elf,
@@ -1219,7 +1244,7 @@ static void check_section_mismatch(struct module *mod, struct elf_info *elf,
 		return;
 	}
 
-	mismatch = get_section_mismatch(elf, fromsec, to_secndx);
+	mismatch = get_section_mismatch(elf, to_secndx);
 	if (!mismatch)
 		return;
 
@@ -1496,7 +1521,7 @@ static void check_sec_ref(struct module *mod, struct elf_info *elf)
 {
 	int i;
 
-	init_mismatch_cache(elf);
+	init_mismatch_caches(elf);
 
 	/* Walk through all sections */
 	for (i = 0; i < elf->num_sections; i++) {
@@ -1514,8 +1539,7 @@ static void check_sec_ref(struct module *mod, struct elf_info *elf)
 			if (match(secname, section_white_list))
 				continue;
 
-			/* Reset cache per-section. */
-			reset_mismatch_cache(elf);
+			select_mismatch_cache(elf, secname);
 
 			start = sym_get_data_by_offset(elf, i, 0);
 			stop = start + sechdr->sh_size;
@@ -1529,7 +1553,7 @@ static void check_sec_ref(struct module *mod, struct elf_info *elf)
 		}
 	}
 
-	free_mismatch_cache(elf);
+	free_mismatch_caches(elf);
 }
 
 static char *remove_dot(char *s)
@@ -2057,19 +2081,34 @@ static void write_vmlinux_export_c_file(struct module *mod)
 #define KSYM_ALIGN		8
 #endif
 
-/* Append the body of an assembler string literal, escaped as needed. */
+static bool needs_escape(unsigned char chr)
+{
+	return chr == '"' || chr == '\\' || !isprint(chr);
+}
+
+/*
+ * Append the body of an assembler string literal, escaped as needed, writing
+ * each run of plain characters in one go.
+ */
 static void buf_escaped(struct buffer *buf, const char *str)
 {
-	unsigned char chr;
+	const char *run = str;
 
-	while ((chr = *str++)) {
+	for (; *str; str++) {
+		const unsigned char chr = *str;
+
+		if (!needs_escape(chr))
+			continue;
+
+		buf_write(buf, run, str - run);
 		if (chr == '"' || chr == '\\')
 			buf_printf(buf, "\\%c", chr);
-		else if (isprint(chr))
-			buf_printf(buf, "%c", chr);
 		else
 			buf_printf(buf, "\\%03o", chr);
+		run = str + 1;
 	}
+
+	buf_write(buf, run, str - run);
 }
 
 static void buf_asciz(struct buffer *buf, const char *str)
