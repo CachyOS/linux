@@ -12250,6 +12250,7 @@ static inline void update_sg_lb_stats(struct lb_env *env,
 {
 	int i, nr_running, local_group, sd_flags = env->sd->flags;
 	bool balancing_at_rd = !env->sd->parent;
+	bool waiting = false;
 
 	memset(sgs, 0, sizeof(*sgs));
 
@@ -12297,6 +12298,9 @@ static inline void update_sg_lb_stats(struct lb_env *env,
 		if (balancing_at_rd && nr_running > 1)
 			*sg_overloaded = 1;
 
+		if (nr_running > 1 && rq->cfs.h_nr_runnable)
+			waiting = true;
+
 #ifdef CONFIG_NUMA_BALANCING
 		/* Only fbq_classify_group() uses this to classify NUMA groups */
 		if (sd_flags & SD_NUMA) {
@@ -12340,8 +12344,13 @@ static inline void update_sg_lb_stats(struct lb_env *env,
 	sgs->group_weight = group->group_weight;
 
 	if (!local_group) {
-		/* Check if dst CPU is idle and preferred to this group */
+		/*
+		 * Check if dst CPU is idle and preferred to this group. Newidle
+		 * does not push running tasks up the CPU priorities, so for it
+		 * a group without a waiting task would only hide the others.
+		 */
 		if (env->idle && sgs->sum_h_nr_running &&
+		    (env->idle != CPU_NEWLY_IDLE || waiting) &&
 		    sched_group_asym(env, sgs, group))
 			sgs->group_asym_packing = 1;
 
@@ -13578,9 +13587,14 @@ asym_active_balance(struct lb_env *env)
 	 * If @env::src_cpu is an SMT core with busy siblings, let
 	 * the lower priority @env::dst_cpu help it. Do not follow
 	 * CPU priority.
+	 *
+	 * Newidle balancing runs far too often to follow CPU priority: tasks
+	 * would keep getting stopped and moved between cores. Leave that to
+	 * the periodic balancing.
 	 */
 	return env->idle && sched_use_asym_prio(env->sd, env->dst_cpu) &&
-	       (sched_asym_prefer(env->dst_cpu, env->src_cpu) ||
+	       ((env->idle != CPU_NEWLY_IDLE &&
+		 sched_asym_prefer(env->dst_cpu, env->src_cpu)) ||
 		!sched_use_asym_prio(env->sd, env->src_cpu));
 }
 
