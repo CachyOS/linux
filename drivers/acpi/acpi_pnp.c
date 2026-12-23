@@ -342,7 +342,11 @@ static bool acpi_pnp_match(const char *idstr, const struct acpi_device_id **matc
 static int acpi_pnp_attach(struct acpi_device *adev,
 			   const struct acpi_device_id *id)
 {
-	return true;
+	/*
+	 * Some TPM 2.0 devices list PNP0C31 as a compatible ID.  Let
+	 * tpm_crb or tpm_tis bind to the MSFT0101 platform device.
+	 */
+	return !acpi_dev_hid_match(adev, "MSFT0101");
 }
 
 static struct acpi_scan_handler acpi_pnp_handler = {
