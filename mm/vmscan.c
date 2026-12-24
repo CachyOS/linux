@@ -996,6 +996,10 @@ void folio_inc_lru_refs(struct folio *folio, unsigned int flags)
 	struct lruvec *lruvec = NULL;
 	bool aged = false;
 
+	/* The active threshold should be above workingset */
+	BUILD_BUG_ON(LRU_REFS_ACTIVATED < LRU_REFS_WORKINGSET);
+	BUILD_BUG_ON(LRU_REFS_WORKINGSET <= LRU_REFS_REFERENCED);
+
 retry:
 	old_flags = READ_ONCE(*folio_flags(folio, 0));
 	do {
@@ -1005,7 +1009,7 @@ retry:
 		refs = old_refs + 1;
 		gen = old_gen;
 		file = folio_flags_is_file_lru(&old_flags);
-		if (old_gen < 0)
+		if (old_gen < 0 || (!flags && !old_refs))
 			goto out;
 		if (!lruvec) {
 			lruvec = folio_lruvec_live_get(folio);
@@ -1032,8 +1036,8 @@ retry:
 			/* LRU refs counting overflow, bump the gen */
 			gen = (old_gen + 1) % MAX_NR_GENS;
 			refs = LRU_REFS_PROTECTED;
-		} else if (lru_gen_is_old(lruvec, file, old_gen) &&
-			   lru_refs_is_workingset(refs)) {
+		} else if (lru_refs_is_workingset(refs) &&
+			   lru_gen_is_old(lruvec, file, old_gen)) {
 			/* Defer eviction of just accessed workingset */
 			gen = (old_gen + 1) % MAX_NR_GENS;
 			refs = min(refs, LRU_REFS_PROTECTED);
@@ -5021,6 +5025,10 @@ static void __lru_gen_reparent_memcg(struct lruvec *child_lruvec, struct lruvec 
 		list_splice_tail_init(&child_lrugen->folios[gen][type][zone],
 				      &parent_lrugen->folios[gen][type][zone]);
 
+		/* nr_pages can be 0 while the list holds folios of another gen */
+		if (!nr_pages)
+			continue;
+
 		atomic_long_set(&child_lrugen->nr_pages[gen][type][zone], 0);
 		atomic_long_add(nr_pages, &parent_lrugen->nr_pages[gen][type][zone]);
 	}
@@ -5036,7 +5044,8 @@ void lru_gen_reparent_memcg(struct mem_cgroup *memcg, struct mem_cgroup *parent,
 	child_lruvec = get_lruvec(memcg, nid);
 	parent_lruvec = get_lruvec(parent, nid);
 
-	for_each_managed_zone_pgdat(zone, NODE_DATA(nid), zid, MAX_NR_ZONES - 1)
+	/* Walk all zones as unmanaged zones may still have nonzero nr_pages[] */
+	for (zid = 0; zid < MAX_NR_ZONES; zid++)
 		for (type = 0; type < ANON_AND_FILE; type++)
 			__lru_gen_reparent_memcg(child_lruvec, parent_lruvec, zid, type);
 
@@ -5361,7 +5370,7 @@ retry:
 		 * workingset history without carrying a high tier into the new gen.
 		 */
 		__folio_set_lru_refs(folio, min(folio_lru_refs(folio), LRU_REFS_WORKINGSET));
-		if (lru_gen_folio_seq(lruvec, folio, false) == min_seq[type])
+		if (lru_gen_folio_seq(lruvec, folio) == min_seq[type])
 			folio_set_active(folio);
 	}
 
@@ -5745,10 +5754,11 @@ static bool fill_evictable(struct lruvec *lruvec)
 		while (!list_empty(head)) {
 			bool success;
 			struct folio *folio;
+			unsigned long max_seq;
 
 			/*
 			 * lru_gen_add_folio() uses list_add_tail() rather
-			 * than list_add() when reclaiming is true.  Match
+			 * than list_add() when tail is true.  Match
 			 * its ordering to avoid cold/hot inversion.
 			 */
 			if (active)
@@ -5762,11 +5772,11 @@ static bool fill_evictable(struct lruvec *lruvec)
 			VM_WARN_ON_ONCE_FOLIO(folio_lru_gen(folio) != -1, folio);
 
 			lruvec_del_folio(lruvec, folio);
-			/*
-			 * Borrow reclaiming=true to place inactive folios in
-			 * the older gens.
-			 */
-			success = lru_gen_add_folio(lruvec, folio, !active);
+			/* inactive folios go to the tail of the oldest gen */
+			max_seq = active ? MAX_SEQ_UNBOUNDED :
+				  READ_ONCE(lruvec->lrugen.min_seq[type]);
+			success = lru_gen_add_folio(lruvec, folio, MIN_SEQ_UNBOUNDED,
+						    max_seq, !active);
 			VM_WARN_ON_ONCE(!success);
 
 			if (!--remaining)
