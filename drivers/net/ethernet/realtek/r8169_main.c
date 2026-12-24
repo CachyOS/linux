@@ -5570,6 +5570,12 @@ static irqreturn_t rtl8169_interrupt_msix(int irq, void *dev_instance)
 	rtl8169_disable_hw_interrupt_msix(tp, message_id);
 	rtl8169_clear_hw_isr(tp, message_id);
 
+	/* The ISR clear is a posted write. Flush it before NAPI looks at the
+	 * descriptors, otherwise it can reach the chip late and wipe the event
+	 * of a descriptor that completed after NAPI had checked it.
+	 */
+	rtl_pci_commit(tp);
+
 	napi_schedule(napi);
 
 	return IRQ_HANDLED;
