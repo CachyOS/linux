@@ -435,6 +435,14 @@ Kernel parameters
 			See Documentation/arch/arm64/asymmetric-32bit.rst for more
 			information.
 
+	amd_cas=	[X86,EARLY]
+			disable
+			  Disable amd-pstate capacity-aware scheduling (CAS).
+			  CAS is enabled by default on supported AMD
+			  heterogeneous processors. This does not disable CPU
+			  frequency scaling.
+			  See Documentation/admin-guide/pm/amd-pstate.rst.
+
 	amd_iommu=	[HW,X86-64]
 			Pass parameters to the AMD IOMMU driver in the system.
 			Possible values are:

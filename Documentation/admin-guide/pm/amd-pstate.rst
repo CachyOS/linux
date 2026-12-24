@@ -481,6 +481,19 @@ For systems that support ``amd-pstate`` preferred core, the core rankings will
 always be advertised by the platform. But OS can choose to ignore that via the
 kernel parameter ``amd_prefcore=disable``.
 
+Capacity-Aware Scheduling
+=========================
+
+On supported AMD heterogeneous processors, capacity-aware scheduling (CAS)
+allows the scheduler to account for differences in per-CPU capacity.
+``amd-pstate`` enables CAS by default when the required architecture support
+is available.
+
+Pass ``amd_cas=disable`` on the kernel command line to disable CAS. This
+option is processed during early boot; it does not disable ``amd-pstate``
+or CPU frequency scaling. The effective CAS state is exposed by the
+read-only ``cas`` global sysfs attribute described below.
+
 User Space Interface in ``sysfs`` - General
 ===========================================
 
@@ -525,6 +538,19 @@ control its functionality at the system level.  They are located in the
 
         This attribute is read-only to check the state of preferred core set
         by the kernel parameter.
+
+``cas``
+  Capacity-aware scheduling state: "enabled" or "disabled".
+
+  "enabled"
+    CAS is active.
+
+  "disabled"
+    CAS is not active.
+
+  This read-only attribute reports the effective CAS state at
+  ``/sys/devices/system/cpu/amd_pstate/cas``, not just the boot parameter
+  setting. It cannot be used to enable or disable CAS at runtime.
 
 ``cpupower`` tool support for ``amd-pstate``
 ===============================================

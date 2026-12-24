@@ -2,8 +2,10 @@
 /*
  * Public interface for the AMD P-state driver.
  */
-#ifndef __LINUX_AMD_PSTATE_H__
-#define __LINUX_AMD_PSTATE_H__
+#ifndef _ASM_X86_AMD_PSTATE_H_
+#define _ASM_X86_AMD_PSTATE_H_
+
+#include <linux/types.h>
 
 #if IS_ENABLED(CONFIG_X86_AMD_PSTATE)
 bool amd_pstate_cas_active(void);
@@ -11,4 +13,4 @@ bool amd_pstate_cas_active(void);
 static inline bool amd_pstate_cas_active(void) { return false; }
 #endif
 
-#endif /* __LINUX_AMD_PSTATE_H__ */
+#endif /* _ASM_X86_AMD_PSTATE_H_ */

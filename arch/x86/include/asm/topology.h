@@ -264,6 +264,12 @@ void x86_pci_root_bus_resources(int bus, struct list_head *resources);
 
 extern bool x86_topology_update;
 
+static inline void sched_set_topology_updated(void)
+{
+	if (IS_ENABLED(CONFIG_SMP))
+		x86_topology_update = true;
+}
+
 #ifdef CONFIG_SCHED_MC_PRIO
 #include <asm/percpu.h>
 #include <linux/cache.h>
