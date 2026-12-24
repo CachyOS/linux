@@ -316,6 +316,7 @@ struct mt792x_dev {
 	bool hif_resumed:1;
 	bool regd_change:1;
 	bool skip_wpdma_reinit:1;
+	bool fw_ba_offload;
 	wait_queue_head_t wait;
 
 	struct work_struct init_work;
@@ -335,6 +336,9 @@ struct mt792x_dev {
 	struct delayed_work mlo_pm_work;
 	/* IPv6 addresses for WoWLAN */
 	struct sk_buff_head ipv6_ns_list;
+
+	struct work_struct ba_offload_work;
+	struct sk_buff_head ba_offload_events;
 
 	enum environment_cap country_ie_env;
 	u32 backup_l1;
