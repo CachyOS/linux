@@ -12006,6 +12006,17 @@ static inline bool sched_asym(struct sched_domain *sd, int dst_cpu, int src_cpu)
 		sched_asym_prefer(dst_cpu, src_cpu);
 }
 
+/*
+ * Newidle scans within the LLC bypass NI_RANDOM. Leave priority-only
+ * pushes to periodic and NOHZ idle balancing so short idle gaps don't
+ * trigger a stop on another CPU.
+ */
+static inline bool newidle_skip_asym_push(struct lb_env *env)
+{
+	return env->idle == CPU_NEWLY_IDLE && (env->sd->flags & SD_SHARE_LLC) &&
+	       !sched_feat(NI_ASYM_PUSH);
+}
+
 /**
  * sched_group_asym - Check if the destination CPU can do asym_packing balance
  * @env:	The load balancing environment
@@ -12250,6 +12261,7 @@ static inline void update_sg_lb_stats(struct lb_env *env,
 {
 	int i, nr_running, local_group, sd_flags = env->sd->flags;
 	bool balancing_at_rd = !env->sd->parent;
+	bool waiting = false;
 
 	memset(sgs, 0, sizeof(*sgs));
 
@@ -12297,6 +12309,9 @@ static inline void update_sg_lb_stats(struct lb_env *env,
 		if (balancing_at_rd && nr_running > 1)
 			*sg_overloaded = 1;
 
+		if (nr_running > 1 && rq->cfs.h_nr_runnable)
+			waiting = true;
+
 #ifdef CONFIG_NUMA_BALANCING
 		/* Only fbq_classify_group() uses this to classify NUMA groups */
 		if (sd_flags & SD_NUMA) {
@@ -12340,8 +12355,12 @@ static inline void update_sg_lb_stats(struct lb_env *env,
 	sgs->group_weight = group->group_weight;
 
 	if (!local_group) {
-		/* Check if dst CPU is idle and preferred to this group */
+		/*
+		 * Without priority pushes, a group with one task per busy
+		 * CPU must not hide a group with work we can pull.
+		 */
 		if (env->idle && sgs->sum_h_nr_running &&
+		    (waiting || !newidle_skip_asym_push(env)) &&
 		    sched_group_asym(env, sgs, group))
 			sgs->group_asym_packing = 1;
 
@@ -13572,16 +13591,21 @@ asym_active_balance(struct lb_env *env)
 	/*
 	 * ASYM_PACKING needs to force migrate tasks from busy but lower
 	 * priority CPUs in order to pack all tasks in the highest priority
-	 * CPUs. When done between cores, do it only if the whole core if the
-	 * whole core is idle.
+	 * CPUs. When balancing between cores, require the entire
+	 * destination core to be idle.
 	 *
 	 * If @env::src_cpu is an SMT core with busy siblings, let
 	 * the lower priority @env::dst_cpu help it. Do not follow
 	 * CPU priority.
 	 */
-	return env->idle && sched_use_asym_prio(env->sd, env->dst_cpu) &&
-	       (sched_asym_prefer(env->dst_cpu, env->src_cpu) ||
-		!sched_use_asym_prio(env->sd, env->src_cpu));
+	if (!env->idle || !sched_use_asym_prio(env->sd, env->dst_cpu))
+		return false;
+
+	if (!newidle_skip_asym_push(env) &&
+	    sched_asym_prefer(env->dst_cpu, env->src_cpu))
+		return true;
+
+	return !sched_use_asym_prio(env->sd, env->src_cpu);
 }
 
 static inline bool
