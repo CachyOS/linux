@@ -142,3 +142,6 @@ SCHED_FEAT(LATENCY_WARN, false)
  */
 SCHED_FEAT(NI_RANDOM, true)
 SCHED_FEAT(NI_RATE, false)
+
+/* Let newidle push running tasks to higher-priority CPUs within the LLC. */
+SCHED_FEAT(NI_ASYM_PUSH, false)
