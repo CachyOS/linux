@@ -141,7 +141,7 @@ SCHED_FEAT(LATENCY_WARN, false)
  * Do newidle balancing proportional to its success rate using randomization.
  */
 SCHED_FEAT(NI_RANDOM, true)
-SCHED_FEAT(NI_RATE, false)
+SCHED_FEAT(NI_RATE, true)
 
 /* Let newidle push running tasks to higher-priority CPUs within the LLC. */
 SCHED_FEAT(NI_ASYM_PUSH, false)
