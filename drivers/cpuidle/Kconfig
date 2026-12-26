@@ -44,6 +44,30 @@ config CPU_IDLE_GOV_HALTPOLL
 
 	  Some virtualized workloads benefit from using it.
 
+config CPU_IDLE_GOV_NAP
+	bool "Nap governor"
+	depends on X86_64
+	depends on CC_IS_CLANG || GCC_VERSION >= 120000
+	default y
+	help
+	  A cpuidle governor that minimises the expected energy of each
+	  idle period plus the wakeup latency a user task waits for, at a
+	  price set by the power profile
+	  (/sys/devices/system/cpu/nap/power_profile).  It predicts when
+	  the next device interrupt or remote wakeup will come, from a
+	  renewal hazard per source with a correction learned online, and
+	  costs a few plans over the driver's states from tables: made
+	  from the driver's exit latencies and target residencies, or
+	  loaded from a calibration of the machine
+	  (/sys/devices/system/cpu/nap/tables).  The exit latency is
+	  learned on the running machine.  The arithmetic runs on scalar,
+	  SSE2, AVX2+FMA or AVX-512 code (max_simd), each checked at boot.
+
+	  This is experimental. Select via cpuidle.governor=nap on
+	  the kernel command line.
+
+	  If unsure, say Y.
+
 config DT_IDLE_STATES
 	bool
 
