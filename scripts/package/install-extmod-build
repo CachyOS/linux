@@ -72,4 +72,4 @@ if [ "${CC}" != "${HOSTCC}" ]; then
 	rm -f "${destdir}/scripts/Kbuild"
 fi
 
-find "${destdir}" \( -name '.*.cmd' -o -name '*.o' \) -delete
+find "${destdir}" \( -name '.*.cmd' -o -name '.depcheck.mk*' -o -name '*.o' \) -delete

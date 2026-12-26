@@ -2,7 +2,10 @@
 #
 # fixdep: used to generate dependency information during build process
 
-hostprogs-always-y	+= fixdep
+hostprogs-always-y	+= fixdep depcheck
+
+# Both are built by the same rule, which runs fixdep on its own output.
+$(obj)/depcheck: | $(obj)/fixdep
 
 # randstruct: the seed is needed before building the gcc-plugin or
 # before running a Clang kernel build.

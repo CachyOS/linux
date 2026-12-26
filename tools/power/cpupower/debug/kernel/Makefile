@@ -12,7 +12,7 @@ default:
 	$(MAKE) -C $(KDIR) M=$(CURDIR)
 
 clean:
-	- rm -rf *.o *.ko .*.cmd .*.mod.* *.mod.c
+	- rm -rf *.o *.ko .*.cmd .*.mod.* *.mod.c *.mod.S
 	- rm -rf Module.symvers modules.order
 
 install: default

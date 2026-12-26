@@ -137,6 +137,8 @@ struct module {
 	char name[];
 };
 
+struct sectioncheck;
+
 struct elf_info {
 	size_t size;
 	Elf_Ehdr     *hdr;
@@ -160,6 +162,16 @@ struct elf_info {
 	Elf32_Word   *symtab_shndx_stop;
 
 	struct symsearch *symsearch;
+
+	/*
+	 * Section mismatch caches, one per sectioncheck[] entry, indexed by
+	 * destination section and holding MISMATCH_UNCACHED, MISMATCH_NONE or
+	 * MISMATCH_FOUND. mismatch_check and mismatch_cache are the entry that
+	 * applies to the section being checked and its cache, NULL if none.
+	 */
+	unsigned char *mismatch_caches;
+	unsigned char *mismatch_cache;
+	const struct sectioncheck *mismatch_check;
 };
 
 /* Accessor for sym->st_shndx, hides ugliness of "64k sections" */
