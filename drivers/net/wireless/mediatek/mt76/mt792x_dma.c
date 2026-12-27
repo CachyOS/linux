@@ -36,6 +36,8 @@ void mt792x_irq_tasklet(unsigned long data)
 	intr = mt76_rr(dev, MT_WFDMA0_HOST_INT_STA);
 	intr &= dev->mt76.mmio.irqmask;
 	mt76_wr(dev, MT_WFDMA0_HOST_INT_STA, intr);
+	/* flush the write */
+	mt76_rr(dev, MT_WFDMA0_HOST_INT_STA);
 
 	trace_dev_irq(&dev->mt76, intr, dev->mt76.mmio.irqmask);
 
