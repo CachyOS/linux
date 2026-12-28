@@ -5767,6 +5767,8 @@ static void rtl8169_up(struct rtl8169_private *tp)
 	pci_set_master(tp->pci_dev);
 	if (tp->phydev)
 		rtl8169_init_phy(tp);
+	else if (tp->sfp_mode == RTL_SFP_8127_ATF)
+		r8169_apply_firmware(tp);
 
 	rtl8169_napi_enable(tp);
 	enable_work(&tp->wk.work);
